@@ -2,11 +2,11 @@
 
 ## 目标
 
-在保留 BGP 优先语义的前提下，让 `china` 自动收录全球 RIR 登记为中国、但当前没有具体 BGP 宣告的 IPv4 和 IPv6 地址，而不是逐条维护人工 CIDR。
+在保留 BGP 优先语义的前提下，自动收录全球 RIR 登记为中国且当前没有具体 BGP 宣告的 IPv4 和 IPv6 地址。Issue #67 将登记兜底迁移到了 `china-rir`，`china` 使用可信国内 BGP 分类。
 
 Issue #45 的 `121.46.0.0/18` 是这一类问题的实例：登记范围属于中国，但只有其中一部分存在可观测路由。解决方案应覆盖同类地址，并随 RIR 登记和每日 RIB 自动变化。
 
-登记国家只能说明资源持有组织的注册国家，不能证明地址当前由中国电信、移动或其他具体运营商承载。因此登记兜底只进入 `china`，具体运营商列表仍完全由 BGP 分类产生。
+登记国家表示资源持有组织的注册国家。具体运营商归属由 BGP 分类确定。
 
 ## 数据源
 
@@ -35,7 +35,8 @@ GitHub Actions 按 UTC 日期缓存这五个 delegated 文件，并在下载前�
 最终结果为：
 
 ```text
-china = simplify(C ∪ (F − A))
+china = simplify(C)
+china-rir = simplify(C ∪ (F − A))
 ```
 
 这使登记数据始终低于 BGP：
@@ -48,19 +49,14 @@ china = simplify(C ∪ (F − A))
 
 ## 模块与接口
 
-`operators.yaml` 只声明策略：
+`operators.yaml` 中的 `china-rir` 继承 `china` 的 BGP 分类策略，并设置 `registry_fallback_country: 'CN'`。
 
-```yaml
-china:
-  registry_fallback_country: 'CN'
-```
-
-生成器拥有 RIR 外部格式的实现，负责下载五个 delegated 文件、筛选记录、转换非 CIDR IPv4 范围，并生成可审计的 `result/.china.registered.txt`。
+生成器拥有 RIR 外部格式的实现，负责下载五个 delegated 文件、筛选记录、转换非 CIDR IPv4 范围，并生成可审计的 `result/.china-rir.registered.txt`。
 
 内置的 BGP 分类器不理解 RIR 格式，只通过一个稳定的通用接口读取规范 CIDR：
 
 ```text
---fallback-prefix-file result/.china.registered.txt
+--fallback-prefix-file result/.china-rir.registered.txt
 ```
 
 它在原有目标 ASN 结果生成后计算 `F − A`。完整非默认宣告集合随 ASN 地址范围一起缓存；fallback 文件在读取缓存后应用，因此其路径和内容不参与缓存键，登记数据更新不需要重新解析 RIB。
@@ -86,9 +82,9 @@ BGP 分类器的行为测试覆盖：
 
 - 五个 RIR 文件均被读取，非 CIDR IPv4 范围被无损转换；
 - 只包含 CN 的 `allocated`、`assigned` IPv4/IPv6 记录；
-- `just gen china` 传入规范化登记文件；其他运营商不传入；
+- `just gen china` 在没有 RIR 登记文件时可以生成 BGP 列表。`just gen china-rir` 传入规范化登记文件。
 - 固定 RIB 下，其他运营商输出逐字节不变；
-- `china` 的集合差仅包含登记为 CN 且未宣告的地址；
+- `china-rir` 相比 `china` 新增的地址均登记为 CN 且未宣告。
 - Issue #45 的结果包含 `121.46.0.0/18`，具体运营商集合不因此扩张。
 
 ## 代码归属

@@ -1,12 +1,20 @@
 require "fileutils"
 require "open3"
 require "tmpdir"
+require "yaml"
 
 # Fixed name samples test matching rules, not current network ownership.
 # Review these expectations when intentionally changing operators.yaml; never refresh from the network.
 root = File.expand_path("..", __dir__)
 Dir.mktmpdir("china-operator-ip-operators") do |dir|
   FileUtils.cp(["#{root}/justfile", "#{root}/operators.yaml"], dir)
+  operators = YAML.safe_load(File.read("#{dir}/operators.yaml"), aliases: true).fetch("operators")
+  china = operators.fetch("china")
+  abort("china must be BGP-only") if china.key?("registry_fallback_country")
+  unless operators.fetch("china-rir") == china.merge("registry_fallback_country" => "CN")
+    abort("china-rir must use the china BGP rules with CN registry fallback")
+  end
+
   File.write("#{dir}/asnames.txt", <<~ASN)
     AS4134 CHINANET-BACKBONE - No.31,Jin-rong Street, CN
     AS4538 ERX-CERNET-BKB - China Education and Research Network Center, CN

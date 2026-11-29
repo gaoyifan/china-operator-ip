@@ -144,7 +144,7 @@ get_asn_candidates_raw operator:
   abort("Missing config: #{cfg}") unless File.file?(cfg)
   abort("Missing asnames.txt. Run 'just prepare_autnums' first.") unless File.file?(asnames) && File.size?(asnames)
 
-  op = YAML.load_file(cfg).fetch("operators").fetch("{{operator}}")
+  op = YAML.safe_load(File.read(cfg), aliases: true).fetch("operators").fetch("{{operator}}")
   country = op.fetch("country")
   pattern_re = Regexp.new(op["pattern"].to_s, Regexp::IGNORECASE)
   exclude_re = Regexp.new(op.fetch("exclude", "^$"), Regexp::IGNORECASE)
@@ -166,7 +166,7 @@ get_asn_candidates operator:
   require "yaml"
 
   operator = "{{operator}}"
-  cfg = YAML.load_file("operators.yaml").fetch("operators").fetch(operator)
+  cfg = YAML.safe_load(File.read("operators.yaml"), aliases: true).fetch("operators").fetch(operator)
   exclude_asn = cfg.fetch("exclude_asn", []).map(&:to_s).to_set
 
   candidate_asns = IO.popen(["just", "get_asn_candidates_raw", operator], &:read).split
@@ -183,7 +183,7 @@ trusted_transit_asn operator:
   require "yaml"
 
   operator = "{{operator}}"
-  operators = YAML.load_file("operators.yaml").fetch("operators")
+  operators = YAML.safe_load(File.read("operators.yaml"), aliases: true).fetch("operators")
   cfg = operators.fetch(operator)
   trusted_operators = cfg.fetch("trusted_transit_operators", [])
   trusted_asns = Set.new
@@ -203,7 +203,7 @@ operator_asns:
   require "yaml"
 
   asns = Set.new
-  YAML.load_file("operators.yaml").fetch("operators").each do |operator, cfg|
+  YAML.safe_load(File.read("operators.yaml"), aliases: true).fetch("operators").each do |operator, cfg|
     next if cfg.fetch("origin_only", false)
     output = IO.popen(["just", "get_asn_candidates", operator], &:read)
     abort("Failed to get operator ASNs for #{operator}") unless $?.success?
@@ -220,7 +220,7 @@ gen operator:
   operator = "{{operator}}"
   FileUtils.mkdir_p("result")
   out, v4, v6 = %W[result/#{operator}46.txt result/#{operator}.txt result/#{operator}6.txt]
-  cfg = YAML.load_file("operators.yaml").fetch("operators").fetch(operator)
+  cfg = YAML.safe_load(File.read("operators.yaml"), aliases: true).fetch("operators").fetch(operator)
   origin_only = cfg.fetch("origin_only", false)
 
   ribs = Dir["rib-*.{gz,bz2}"].sort
@@ -270,7 +270,7 @@ all:
   #!/usr/bin/env ruby
   require "yaml"
 
-  ops = YAML.load_file("operators.yaml").fetch("operators").keys.sort
+  ops = YAML.safe_load(File.read("operators.yaml"), aliases: true).fetch("operators").keys.sort
   ops.each do |op|
     status = system("just", "gen", op)
     exit($?.exitstatus || 1) unless status
@@ -278,7 +278,12 @@ all:
 
 guard:
   #!/usr/bin/env ruby
-  {"china.txt" => 3000, "china6.txt" => 1000}.each do |f, min|
+  {
+    "china.txt" => 3000,
+    "china6.txt" => 1000,
+    "china-rir.txt" => 3000,
+    "china-rir6.txt" => 1000,
+  }.each do |f, min|
     next if File.foreach("result/#{f}").count >= min
     warn "#{f} too small"
     exit 1
